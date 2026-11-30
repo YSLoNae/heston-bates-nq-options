@@ -1,0 +1,76 @@
+# Configuration for the NQ options data pipeline.
+#
+# Everything that describes WHICH data we use or HOW we filter it lives here,
+# so the scripts never need to be edited to change a date or a threshold.
+# Decision numbers (D0a, D7b, ...) refer to DATA_CLEANING.md.
+
+# --- Which trading day and which moments of it -----------------------------
+
+trade_date: "2026-10-21"
+
+# Snapshot times are written in New York time. The code converts them to UTC
+# and handles daylight saving automatically, so we never convert by hand.
+exchange_timezone: "America/New_York"
+snapshot_times: ["10:15", "10:30", "10:45"]     # D0b
+main_snapshot: "10:30"                           # used by diagnostics
+
+# --- Step 1: building snapshots (01_snap.py) -------------------------------
+
+snapshot:
+  timestamp_column: "ts_event"      # D0a: exchange time, not Databento receive time
+  activity_window_minutes: 5        # count of updates before each snapshot
+  rows_per_chunk: 1000000           # memory vs speed; 1M rows is about 100 MB
+
+# --- Step 2: attaching contract details (02_build_snapshot.py) -------------
+
+definitions:
+  # D0d: contracts listed during the 10/21 session can first appear in the
+  # 10/22 file, so we use the union of both days.
+  file_dates: ["20261021", "20261022"]
+
+  # D0c: C = call, P = put, F = future. Multi-leg strategies (class T, M, S)
+  # are always dropped because their price is for the whole package.
+  keep_instrument_classes: ["C", "P", "F"]
+
+  # D0c (pending): single options that traders created during the day are
+  # flagged user_defined_instrument = "Y". false = drop them (current), true = keep.
+  keep_user_created_single_options: false
+
+# --- Step 2b: diagnostics (02b_diagnostics.py) ------------------------------
+
+diagnostics:
+  stale_after_seconds: 300          # "stale" = no update for more than 5 minutes
+  parity_strike_range: 0.03         # strikes within +-3% of the future price
+  min_strikes_for_parity: 5
+
+# --- Step 3: cleaning and implied volatility (03_clean.py) ------------------
+
+cleaning:
+  snapshots_to_clean: ["10:15", "10:30", "10:45"]   # D1: clean all; calibrate on 10:30 first
+  iv_prices: ["bid", "mid", "ask"]                  # D2: IV from mid, plus bid/ask as a range
+  forward_source: "futures_mid"                     # D3: forward F = mid price of the underlying future
+  risk_free_rate: 0.0388                            # D4: SOFR on 2026-10-21 (sofrrate.com), all expiries
+  days_per_year: 365                                # D5: single calendar clock, for discounting and volatility
+  otm_only: true                                    # D6: puts below F, calls at or above F
+  require_two_sided: true                           # D7a: need both a bid and an ask
+  max_quote_age_seconds: 300                        # D7b: safety net, removes nothing on 2026-10-21
+  max_iv_half_band: 0.01                            # D7c/D7d: (iv_ask - iv_bid) / 2 <= 1 vol point
+  max_abs_z: null                                   # D7e: no moneyness cut; the IV band decides the range
+  min_trades: null                                  # D7f: no volume filter; n_trades and volume are kept as columns
+  exclude_from_calibration: ["2026-12-18"]          # D8: kept in the table, flagged use_for_calibration = False
+  drop_strict_arbitrage: true                       # D9: drop only violations that survive the bid-ask spread
+  max_outlier_in_bands: 3                           # D9: drop if |IV - local fit| > 3 x the point's IV half band
+  # Options on futures (Black-76): pass S0 = F and q = r to the BS functions.
+
+# --- Calibration (scripts/calibration.py, notebooks 07+) -------------------
+
+calibration:
+  snapshot: "10:30"                                 # which cleaned snapshot to calibrate (ET)
+  out_of_sample_expiries: ["2026-10-23"]            # C8: left out of the main calibration, used for the out-of-sample test
+  perturbation_runs: 20                             # C7: re-calibrations inside the bid-ask range, for parameter uncertainty
+
+# --- Folder layout, relative to the project folder --------------------------
+
+paths:
+  raw_definitions: "data/raw/definitions"
+  processed: "data/processed"

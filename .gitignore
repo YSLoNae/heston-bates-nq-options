@@ -1,0 +1,22 @@
+# Market data: Databento licence does not allow redistribution
+data/
+
+# Superseded experiments and backups
+archive/
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

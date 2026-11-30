@@ -1,0 +1,8 @@
+numpy
+scipy
+pandas
+matplotlib
+pyyaml
+pyarrow
+databento      # only needed for the data pipeline (step 1)
+jupyter
